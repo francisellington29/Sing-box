@@ -1,0 +1,94 @@
+services:
+  # sing-box 代理核心（含初始化）
+  sing-box:
+    image: ghcr.io/sagernet/sing-box:latest
+    restart: unless-stopped
+    entrypoint: /bin/sh
+    command: ["/etc/sing-box/init.sh"]
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+      - NET_RAW
+    environment:
+      - VLESS_PORT=${VLESS_PORT}
+      - VMESS_PORT=${VMESS_PORT}
+      - HY2_PORT=${HY2_PORT}
+      - TUIC_PORT=${TUIC_PORT}
+      - NGINX_PORT=${NGINX_PORT}
+      - CFIP=${CFIP}
+      - CFPORT=${CFPORT}
+      - WARP_RULES=${WARP_RULES:-}
+      - PROXY_RULES=${PROXY_RULES:-}
+      - PROXY_TYPE=${PROXY_TYPE:-}
+      - PROXY_SERVER=${PROXY_SERVER:-}
+      - PROXY_PORT=${PROXY_PORT:-}
+      - PROXY_USERNAME=${PROXY_USERNAME:-}
+      - PROXY_PASSWORD=${PROXY_PASSWORD:-}
+      - PROXY_TAG=${PROXY_TAG:-proxy-out}
+      - PROXY_ALL=${PROXY_ALL:-false}
+      - ENABLE_SOCKS5=${ENABLE_SOCKS5:-true}
+      - SOCKS5_PORT=${SOCKS5_PORT:-21349}
+      - SOCKS5_USERNAME=${SOCKS5_USERNAME:-}
+      - SOCKS5_PASSWORD=${SOCKS5_PASSWORD:-}
+      - ENABLE_ANYTLS=${ENABLE_ANYTLS:-true}
+      - ANYTLS_PORT=${ANYTLS_PORT:-21350}
+      - ENABLE_SS2022=${ENABLE_SS2022:-true}
+      - SS2022_PORT=${SS2022_PORT:-21351}
+      - SS2022_METHOD=${SS2022_METHOD:-}
+      - SS2022_PASSWORD=${SS2022_PASSWORD:-}
+      - ARGO_AUTH=${ARGO_AUTH}
+      - ARGO_DOMAIN=${ARGO_DOMAIN}
+    ports:
+      - "${VLESS_PORT}:${VLESS_PORT}/tcp"
+      - "${HY2_PORT}:${HY2_PORT}/udp"
+      - "${TUIC_PORT}:${TUIC_PORT}/udp"
+      - "${SOCKS5_PORT:-21349}:${SOCKS5_PORT:-21349}/tcp"
+      - "${SOCKS5_PORT:-21349}:${SOCKS5_PORT:-21349}/udp"
+      - "${ANYTLS_PORT:-21350}:${ANYTLS_PORT:-21350}/tcp"
+      - "${SS2022_PORT:-21351}:${SS2022_PORT:-21351}/tcp"
+      - "${SS2022_PORT:-21351}:${SS2022_PORT:-21351}/udp"
+    volumes:
+      - sing-box-data:/etc/sing-box
+      - ./init.sh:/etc/sing-box/init.sh:ro
+
+  # Cloudflare Argo 隧道
+  argo:
+    image: alpine:3.21
+    restart: unless-stopped
+    depends_on:
+      sing-box:
+        condition: service_started
+    network_mode: "service:sing-box"
+    entrypoint: /bin/sh
+    command: ["/etc/sing-box/argo-entrypoint.sh"]
+    environment:
+      - ARGO_AUTH=${ARGO_AUTH}
+      - ARGO_DOMAIN=${ARGO_DOMAIN}
+      - VMESS_PORT=${VMESS_PORT}
+    volumes:
+      - sing-box-data:/etc/sing-box
+      - ./argo-entrypoint.sh:/etc/sing-box/argo-entrypoint.sh:ro
+
+  # Nginx 订阅服务（含订阅生成）
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      argo:
+        condition: service_started
+    entrypoint: /bin/sh
+    command: ["/etc/sing-box/gen-sub.sh"]
+    environment:
+      - ARGO_DOMAIN=${ARGO_DOMAIN}
+      - NODE_NAME=${NODE_NAME}
+    ports:
+      - "${NGINX_PORT}:${NGINX_PORT}/tcp"
+    volumes:
+      - sing-box-data:/etc/sing-box
+      - ./gen-sub.sh:/etc/sing-box/gen-sub.sh:ro
+      - ./nginx.conf.template:/etc/sing-box/nginx.conf.template:ro
+      - ./output:/etc/sing-box/output
+
+volumes:
+  sing-box-data:
+    name: sba-docker_sing-box-data

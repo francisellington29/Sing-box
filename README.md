@@ -160,3 +160,92 @@ bash <(curl -Ls https://github.com/eooce/Sing-box/releases/download/00/00_vm.sh)
 感谢所有为本项目点亮 Star 的朋友们！🌟
 
 [![Star History Chart](https://api.star-history.com/svg?repos=eooce/Sing-box&type=Date)](https://star-history.com/#eooce/Sing-box&Date)
+
+# 4：Docker Compose 部署
+
+除了主机安装脚本，本仓库根目录也提供 Docker Compose 部署：sing-box 多协议代理、Cloudflare Argo 隧道和订阅服务。
+
+## 协议支持
+
+- VLESS-Reality (TCP)
+- VMess-WS (通过 Argo 隧道)
+- Hysteria2 (UDP)
+- TUIC (UDP)
+- SOCKS5 (用户名/密码认证，TCP/UDP)
+- AnyTLS (TLS)
+- Shadowsocks-2022 (TCP/UDP；支持 AES-128-GCM、AES-256-GCM、ChaCha20-Poly1305)
+
+以上七种入站默认全部启用。SOCKS5 用户名/密码和 SS2022 密钥会生成并保存在 Docker volume 中，也可在 `.env` 中自定义。
+
+## 快速开始
+
+```bash
+cp .example.env .env
+vi .env
+docker compose up -d
+```
+
+查看节点信息：
+
+```bash
+docker compose logs nginx | grep -A 20 "节点信息"
+# 或
+cat output/url.txt
+```
+
+## Docker 配置
+
+端口和其他选项在 `.env` 中设置。主要端口默认值：
+
+| 变量 | 默认值 | 用途 |
+|------|-------:|------|
+| `VLESS_PORT` | 21345 | VLESS-Reality (TCP) |
+| `VMESS_PORT` | 8001 | VMess-WS 内部端口，经 Argo 转发 |
+| `HY2_PORT` | 21348 | Hysteria2 (UDP) |
+| `TUIC_PORT` | 21347 | TUIC (UDP) |
+| `NGINX_PORT` | 21346 | 订阅服务 |
+| `SOCKS5_PORT` | 21349 | SOCKS5 (TCP/UDP) |
+| `ANYTLS_PORT` | 21350 | AnyTLS (TCP) |
+| `SS2022_PORT` | 21351 | Shadowsocks-2022 (TCP/UDP) |
+
+Argo 临时隧道留空 `ARGO_AUTH` 和 `ARGO_DOMAIN`；固定隧道根据 Cloudflare 配置填写 token 或 JSON 凭证和域名。VMess 通过 Argo 转发，不需要额外开放 VMESS_PORT。
+
+SOCKS5、AnyTLS、Shadowsocks-2022 可分别用 `ENABLE_SOCKS5=false`、`ENABLE_ANYTLS=false`、`ENABLE_SS2022=false` 关闭。关闭后若不需要保留对应的 Docker 端口映射，也应从 `docker-compose.yml` 移除该协议对应的 `ports` 项。
+
+### WARP 分流
+
+默认所有流量直连。通过 `WARP_RULES` 选择需要经 Cloudflare WARP 出站的规则集：
+
+```bash
+WARP_RULES=openai,netflix,claude
+```
+
+可用值：`claude`、`gemini`、`openai`、`tiktok`、`twitter`、`google`、`telegram`、`youtube`、`netflix`。启用分流后，sing-box 需要从对应地址下载规则集；如果规则源不可达，代理服务可能无法启动。
+
+### SOCKS5/HTTP 出站代理
+
+可配置一个 SOCKS5 或 HTTP 代理作为出站，并设置全局代理或按规则集分流：
+
+```bash
+PROXY_TYPE=socks
+PROXY_SERVER=proxy.example.com
+PROXY_PORT=1080
+PROXY_USERNAME=myuser
+PROXY_PASSWORD=mypassword
+PROXY_TAG=proxy-out
+PROXY_ALL=false
+PROXY_RULES=openai,netflix
+```
+
+`PROXY_TYPE` 支持 `socks`、`socks5`、`http`。账号密码可以同时留空；`PROXY_RULES` 与 `WARP_RULES` 使用相同规则集名称，且不能重复指定同一规则集。`PROXY_ALL=true` 不能与 `WARP_RULES` 或 `PROXY_RULES` 同时使用。
+
+## Docker 常用操作
+
+```bash
+docker compose logs -f
+docker compose restart
+docker compose down       # 停止但保留数据
+docker compose pull && docker compose up -d
+```
+
+每次启动会依据 `.env` 重新生成 sing-box 配置；`sba-docker_sing-box-data` volume 保留 UUID、订阅密码、Reality 密钥和证书，并沿用此前在 `sba-docker/` 目录启动时的 volume 名称。更新仓库后运行 `git pull && docker compose pull && docker compose up -d`。不要执行 `docker compose down -v`，除非要重置身份数据。

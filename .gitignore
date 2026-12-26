@@ -1,0 +1,38 @@
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment
+.env
+.env.*
+
+# Editor/IDE
+.vscode/
+.idea/
+*.iml
+
+# Logs
+*.log
+
+# System swap/temp
+*~
+*.swp
+
+# Output/data
+output/
+sing-box-data/
+
+# Node / build
+node_modules/
+dist/
+build/
+
+# Coverage
+coverage/
+
+# Docker / compose overrides
+docker-compose.override.yml
+
+# Misc
+tmp/
+*.pid
